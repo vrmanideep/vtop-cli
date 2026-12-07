@@ -981,12 +981,76 @@ async def download_course_material(client, url_suffix, folder_path, base_filenam
         except Exception: pass
     return False, "Failed: VTOP blocked the request or the file no longer exists."
 
-async def fetchGeneralOuting(client):
-    url = "https://vtop.vitap.ac.in/vtop/hostel/StudentGeneralOuting"
+def validate_outing_schedule(out_date_str: str, out_time_str: str, in_date_str: str, in_time_str: str, is_vacation: bool = False, max_days: int = 21) -> Tuple[bool, str]:
     try:
-        payload = {"verifyMenu": "true", "authorizedID": get_auth_id(client), "_csrf": getattr(client, "csrf_token", ""), "nocache": int(round(time.time() * 1000))}
-        response = await client._client.post(url, data=payload, headers={"X-Requested-With": "XMLHttpRequest"})
-        if "vtopLoginForm" in response.text: return None
+        oh, om = [int(x) for x in out_time_str.strip().split(':')]
+        ih, im = [int(x) for x in in_time_str.strip().split(':')]
+    except Exception:
+        return False, "Invalid time format. Use HH:MM in 24-hour format (e.g., 06:30 or 18:00)."
+
+    if not (0 <= om <= 59 and 0 <= im <= 59):
+        return False, "Minutes must be between 00 and 59."
+
+    # From Time rules from VTOP HTML: 06:00 to 22:00 (at 22, only :00 allowed)
+    if oh < 6 or oh > 22 or (oh == 22 and om > 0):
+        return False, "From Time must be between 06:00 and 22:00 (at 22:xx, only 22:00 is allowed)."
+
+    # To Time rules from VTOP HTML: 06:00 to 20:00 (at 20, only :00 allowed)
+    if ih < 6 or ih > 20 or (ih == 20 and im > 0):
+        return False, "To Time must be between 06:00 and 20:00 (at 20:xx, only 20:00 is allowed)."
+
+    out_d = dt.strptime(out_date_str, "%d-%b-%Y").date()
+    in_d  = dt.strptime(in_date_str, "%d-%b-%Y").date()
+    now   = dt.now()
+    today = now.date()
+
+    if out_d < today:
+        return False, "From Date cannot be in the past."
+
+    if in_d < out_d:
+        return False, "To Date cannot be before From Date."
+
+    if out_d == in_d and (ih * 60 + im) <= (oh * 60 + om):
+        return False, "If From Date and To Date are the same, To Time must be later than From Time."
+
+    if is_vacation:
+        days = (in_d - out_d).days + 1
+        if max_days > 0 and days > max_days:
+            return False, f"Vacation cannot exceed {max_days} days from From Date."
+    else:
+        if (in_d - out_d).days > 15:
+            return False, "General Outing duration cannot exceed 15 days."
+        out_dt = dt(out_d.year, out_d.month, out_d.day, oh, om)
+        if (out_dt - now).total_seconds() < 86400:
+            return False, "General Outing must be applied at least 24 hours before From Date & Time."
+
+    return True, ""
+
+async def fetchGeneralOuting(client):
+    base_url = "https://vtop.vitap.ac.in/vtop"
+    reg_no = get_auth_id(client)
+    token = getattr(client, "csrf_token", "")
+    headers = {
+        "X-Requested-With": "XMLHttpRequest",
+        "Origin": "https://vtop.vitap.ac.in",
+        "Referer": "https://vtop.vitap.ac.in/vtop/content?"
+    }
+    try:
+        # 1. Hit StudentLeaveSelection first to initialize session context (matches VTOP sidebar flow)
+        await client._client.post(
+            f"{base_url}/hostel/StudentLeaveSelection",
+            data={"verifyMenu": "true", "authorizedID": reg_no, "_csrf": token, "nocache": "@(new Date().getTime())"},
+            headers=headers
+        )
+
+        # 2. Fetch the General Outing page
+        response = await client._client.post(
+            f"{base_url}/hostel/StudentGeneralOuting",
+            data={"authorizedID": reg_no, "_csrf": token, "x": time.strftime("%a, %d %b %Y %H:%M:%S GMT", time.gmtime())},
+            headers=headers
+        )
+        if "vtopLoginForm" in response.text:
+            return None
         soup = BeautifulSoup(response.text, 'html.parser')
 
         def get_val(name):
@@ -1028,7 +1092,7 @@ async def fetchGeneralOuting(client):
     except Exception as e:
         print(f"   [!] fetchOutingMetadata Error: {e}")
         return None
-        
+       
 async def download_g_outpass(client, url_suffix, filename):
     url = f"https://vtop.vitap.ac.in/{url_suffix.lstrip('/')}"
     try:
@@ -1077,11 +1141,30 @@ async def deleteGeneralOuting(client, booking_id):
     except Exception as e: return False, str(e)
 
 async def fetchVacationOuting(client):
-    url = "https://vtop.vitap.ac.in/vtop/hostel/StudentVacationRequest"
+    base_url = "https://vtop.vitap.ac.in/vtop"
+    reg_no = get_auth_id(client)
+    token = getattr(client, "csrf_token", "")
+    headers = {
+        "X-Requested-With": "XMLHttpRequest",
+        "Origin": "https://vtop.vitap.ac.in",
+        "Referer": "https://vtop.vitap.ac.in/vtop/content?"
+    }
     try:
-        payload = {"verifyMenu": "true", "authorizedID": get_auth_id(client), "_csrf": getattr(client, "csrf_token", ""), "x": time.strftime("%a, %d %b %Y %H:%M:%S GMT", time.gmtime())}
-        response = await client._client.post(url, data=payload, headers={"X-Requested-With": "XMLHttpRequest", "Referer": "https://vtop.vitap.ac.in/vtop/content?"})
-        if "vtopLoginForm" in response.text: return None
+        # 1. Hit StudentLeaveSelection first to initialize session context (matches VTOP sidebar flow)
+        await client._client.post(
+            f"{base_url}/hostel/StudentLeaveSelection",
+            data={"verifyMenu": "true", "authorizedID": reg_no, "_csrf": token, "nocache": "@(new Date().getTime())"},
+            headers=headers
+        )
+
+        # 2. Fetch the Vacation Request page
+        response = await client._client.post(
+            f"{base_url}/hostel/StudentVacationRequest",
+            data={"authorizedID": reg_no, "_csrf": token, "x": time.strftime("%a, %d %b %Y %H:%M:%S GMT", time.gmtime())},
+            headers=headers
+        )
+        if "vtopLoginForm" in response.text:
+            return None
         soup = BeautifulSoup(response.text, 'html.parser')
 
         def get_val(name):
@@ -1090,6 +1173,11 @@ async def fetchVacationOuting(client):
 
         form_exists = soup.find('form', {'id': 'outingForm'}) is not None
         block_msg = get_val('jsonBom')
+        if not block_msg or block_msg == "null":
+            banner = soup.find('div', class_='locked-banner')
+            if banner:
+                block_msg = banner.get_text(" ", strip=True)
+
         can_apply = form_exists and (not block_msg or block_msg == "null")
         max_days = int(get_val('maxAllowed') or 21)
 
@@ -1127,7 +1215,7 @@ async def fetchVacationOuting(client):
     except Exception as e:
         print(f"   [!] fetchVacationOuting Error: {e}")
         return None
-
+    
 async def submitVacationOuting(client, meta_info, place, purpose, out_date, out_time, in_date, in_time):
     url = "https://vtop.vitap.ac.in/vtop/hostel/saveVacationForm"
     try:
@@ -1162,7 +1250,7 @@ async def deleteVacationOuting(client, booking_id):
         if success_inp and success_inp.get('value') and success_inp.get('value') != "null": return True, success_inp.get('value').strip()
         return (True, "Vacation Request Deleted Successfully") if response.status_code == 200 else (False, "Delete Failed")
     except Exception as e: return False, str(e)
-    
+
 async def fetchWeekendOuting(client):
     url = "https://vtop.vitap.ac.in/vtop/hostel/StudentWeekendOuting"
     try:
