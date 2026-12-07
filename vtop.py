@@ -820,12 +820,6 @@ async def main():
                 
                 print("", end="\n", flush=True)
                 choice = input(f"   {PEACH}Select Option {Fore.WHITE}[1-19, or 'r' to Sync]: {Style.RESET_ALL}").strip().lower()
-
-                print(f"\n   {Fore.RED}0.  Exit")
-                print(f"   {Fore.CYAN}" + "─" * 40)
-                
-                print("", end="\n", flush=True)
-                choice = input(f"   {PEACH}Select Option {Fore.WHITE}[1-18, or 'r' to Sync]: {Style.RESET_ALL}").strip().lower()
                 
                 # --- THE SYNC SHORTCUT ---
                 if choice in ['r', 'sync', 'refresh']:
