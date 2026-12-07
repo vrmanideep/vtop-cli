@@ -871,7 +871,7 @@ async def main():
                     services.save_cache("timetable", data)
                     print_timetable(data)
                     input(f"\n   {PEACH}Press Enter (or 0) to return to Main Menu...{Fore.WHITE}")
-                    
+
                 elif choice == '3':
                     if not target_sem:
                         print(f"   {Fore.RED}[!] No semester selected. Use option 14.")
@@ -1133,6 +1133,7 @@ async def main():
                     print_header(f"INTERNAL MARKS - {current_sem_name}")
                     data = await fetchMarks(client, target_sem)
                     print_marks(data)
+                    input(f"\n   {PEACH}Press Enter (or 0) to return to Main Menu...{Fore.WHITE}")
 
                 elif choice == '6':
                     if not target_sem:
@@ -1141,11 +1142,13 @@ async def main():
                     print_header(f"EXAM SCHEDULE - {current_sem_name}")
                     data = await fetchExamSchedule(client, target_sem)
                     print_exam_schedule(data)
+                    input(f"\n   {PEACH}Press Enter (or 0) to return to Main Menu...{Fore.WHITE}")
 
                 elif choice == '7':
                     print_header("ACADEMIC TRANSCRIPT")
                     g_data = await fetchGradeHistory(client)
                     print_grade_history(g_data)
+                    input(f"\n   {PEACH}Press Enter (or 0) to return to Main Menu...{Fore.WHITE}")
 
                 elif choice == '8': 
                     if not target_sem:
@@ -1252,6 +1255,7 @@ async def main():
                     print_header("ACADEMIC CREDITS DISTRIBUTION")
                     c_data = await fetchCredits(client)
                     print_credits(c_data)
+                    input(f"\n   {PEACH}Press Enter (or 0) to return to Main Menu...{Fore.WHITE}")
 
                 elif choice == '10': 
                     print_header("GENERAL OUTING SYSTEM")
@@ -1486,6 +1490,7 @@ async def main():
                 elif choice == '13':
                     print_header("STUDENT PROFILE")
                     print_profile(profile_data)
+                    input(f"\n   {PEACH}Press Enter (or 0) to return to Main Menu...{Fore.WHITE}")
 
                 elif choice == '14': 
                     if not available_sems:
