@@ -803,16 +803,23 @@ async def main():
                 
                 print(f"\n   {PEACH}{Style.BRIGHT}[ HOSTEL ]")
                 print(f"   {Fore.WHITE}10. General Outing")
-                print(f"   {Fore.WHITE}11. Weekend Outing")
+                print(f"   {Fore.WHITE}11. Vacation Outing")
+                print(f"   {Fore.WHITE}12. Weekend Outing")
                 
                 print(f"\n   {PEACH}{Style.BRIGHT}[ TOOLS ]")
-                print(f"   {Fore.WHITE}12. Attendance Calculator")
-                print(f"   {Fore.WHITE}13. Student Profile")
-                print(f"   {Fore.WHITE}14. Change Semester")
-                print(f"   {Fore.WHITE}15. Update Credentials")
-                print(f"   {Fore.WHITE}16. Academic Calendar")
-                print(f"   {Fore.WHITE}17. Absence Predictor (Simulate Absences)")
-                print(f"   {Fore.WHITE}18. Open VTOP in Browser")
+                print(f"   {Fore.WHITE}13. Attendance Calculator")
+                print(f"   {Fore.WHITE}14. Student Profile")
+                print(f"   {Fore.WHITE}15. Change Semester")
+                print(f"   {Fore.WHITE}16. Update Credentials")
+                print(f"   {Fore.WHITE}17. Academic Calendar")
+                print(f"   {Fore.WHITE}18. Absence Predictor (Simulate Absences)")
+                print(f"   {Fore.WHITE}19. Open VTOP in Browser")
+
+                print(f"\n   {Fore.RED}0.  Exit")
+                print(f"   {Fore.CYAN}" + "─" * 40)
+                
+                print("", end="\n", flush=True)
+                choice = input(f"   {PEACH}Select Option {Fore.WHITE}[1-19, or 'r' to Sync]: {Style.RESET_ALL}").strip().lower()
 
                 print(f"\n   {Fore.RED}0.  Exit")
                 print(f"   {Fore.CYAN}" + "─" * 40)
@@ -855,7 +862,7 @@ async def main():
                  
                 elif choice == '1': 
                     if not target_sem:
-                        print(f"   {Fore.RED}[!] No semester selected. Use option 14.")
+                        print(f"   {Fore.RED}[!] No semester selected. Use option 15 to select one.")
                         continue
                     print_header(f"TODAY'S SCHEDULE - {current_sem_name}")
                     data = await fetchTimetable(client, target_sem)
@@ -1355,7 +1362,116 @@ async def main():
                                 else: print(f"   {Fore.RED}[x] FAILED: {msg}")
                         except Exception as e: print(f"   {Fore.RED}[!] Error: {e}")
 
-                elif choice == '11': 
+                elif choice == '11':
+                    print_header("VACATION OUTING SYSTEM")
+                    print(f"   {Fore.CYAN}[.] Fetching vacation details...")
+                    data = await fetchVacationOuting(client)
+
+                    if not data:
+                        print(f"   {Fore.RED}[!] Could not fetch vacation data. Try logging in again.")
+                        continue
+
+                    info = data.get('info', {})
+                    history = data.get('history', [])
+                    can_apply = data.get('can_apply', True)
+                    block_msg = data.get('block_msg', '')
+                    max_days = data.get('max_days', 21)
+
+                    if info.get('name'):
+                        print(f"\n   {Fore.WHITE}STUDENT: {Fore.GREEN}{info.get('name')}")
+                        print(f"   {Fore.WHITE}BLOCK  : {Fore.CYAN}{info.get('hostelBlock')} {Fore.WHITE}| ROOM: {Fore.CYAN}{info.get('roomNo')}")
+                    if not can_apply:
+                        print(f"   {Fore.WHITE}STATUS : {Fore.RED}{block_msg or 'Vacation Applications Locked'}")
+                    else:
+                        print(f"   {Fore.WHITE}STATUS : {Fore.GREEN}Open (Up to {max_days} days)")
+                    print(f"   {Fore.CYAN}" + "-" * 60)
+
+                    print(f"\n   {PEACH}MENU:")
+                    print(f"   {Fore.WHITE}1. Apply for Vacation")
+                    print(f"   {Fore.WHITE}2. View History / Actions")
+                    print(f"   {Fore.RED}0. Back")
+
+                    sub = input(f"\n   {PEACH}Select Option: {Fore.WHITE}").strip()
+
+                    if sub == '2':
+                        printGeneralOuting(history)
+                        if history:
+                            print(f"\n   {Fore.WHITE}[P] Download Gate Pass (PDF)")
+                            print(f"   {Fore.WHITE}[D] Delete a Request")
+                            print(f"   {Fore.RED}[Enter] Go Back")
+                            act = input(f"   {PEACH}Choice: {Fore.WHITE}").strip().upper()
+
+                            if act == 'P':
+                                try:
+                                    idx = int(input(f"   {PEACH}Enter IDX to download: {Fore.WHITE}")) - 1
+                                    if 0 <= idx < len(history):
+                                        item = history[idx]
+                                        if item['download_url']:
+                                            print(f"   {Fore.CYAN}[.] Downloading...")
+                                            download_folder = os.path.join(os.path.expanduser("~"), "Downloads")
+                                            clean_date = item['out_date'].replace(" ", "-")
+                                            full_path = os.path.join(download_folder, f"vacation_outing_{clean_date}.pdf")
+                                            res, msg = await download_g_outpass(client, item['download_url'], full_path)
+                                            if res: print(f"   {Fore.GREEN}[✓] Saved to: {full_path}")
+                                            else:   print(f"   {Fore.RED}[x] {msg}")
+                                        else:
+                                            print(f"   {PEACH}[!] No pass available (Must be Approved).")
+                                    else: print(f"   {Fore.RED}[!] Invalid Index.")
+                                except ValueError: print(f"   {Fore.RED}[!] Please enter a number.")
+
+                            elif act == 'D':
+                                try:
+                                    idx = int(input(f"   {PEACH}Enter IDX to delete: {Fore.WHITE}")) - 1
+                                    if 0 <= idx < len(history):
+                                        item = history[idx]
+                                        if "Wait" in item['status'] or "Pending" in item['status']:
+                                            if item['booking_id']:
+                                                confirm = input(f"   {PEACH}Delete vacation request for {item['place']}? (y/n): {Fore.WHITE}")
+                                                if confirm.lower() == 'y':
+                                                    res, msg = await deleteVacationOuting(client, item['booking_id'])
+                                                    if res: print(f"   {Fore.GREEN}[✓] {msg}")
+                                                    else:   print(f"   {Fore.RED}[x] {msg}")
+                                        else: print(f"   {Fore.RED}[!] Cannot delete. (Only 'Waiting' requests can be deleted)")
+                                    else: print(f"   {Fore.RED}[!] Invalid Index.")
+                                except ValueError: print(f"   {Fore.RED}[!] Please enter a number.")
+
+                    elif sub == '1':
+                        if not can_apply:
+                            print(f"\n   {Fore.RED}[!] {block_msg or 'Vacation requests are currently closed.'}")
+                            input(f"   {PEACH}Press Enter to return...")
+                            continue
+
+                        print(f"\n   {PEACH}--- NEW VACATION APPLICATION (Max {max_days} days) ---")
+                        try:
+                            place = input(f"\n   {Fore.WHITE}Place of Visit : {Fore.WHITE}").strip()
+                            if place == '0': continue
+                            purpose = input(f"   {Fore.WHITE}Purpose        : {Fore.WHITE}").strip()
+                            if purpose == '0': continue
+                            try:
+                                out_d_raw = input(f"   {Fore.WHITE}Out Date (e.g. 18-12-26): {Fore.WHITE}").strip()
+                                if out_d_raw == '0': continue
+                                out_d = to_vtop_date(out_d_raw)
+
+                                in_d_raw = input(f"   {Fore.WHITE}In Date (e.g. 02-01-27): {Fore.WHITE}").strip()
+                                if in_d_raw == '0': continue
+                                in_d = to_vtop_date(in_d_raw)
+                            except ValueError as e:
+                                print(f"   {Fore.RED}[!] {e}")
+                                continue
+
+                            out_t = input(f"   {Fore.WHITE}Out Time (HH:MM): {Fore.WHITE}").strip()
+                            in_t  = input(f"   {Fore.WHITE}In Time (HH:MM): {Fore.WHITE}").strip()
+
+                            confirm = input(f"\n   {PEACH}Submit this vacation request? (y/n): {Fore.WHITE}").lower()
+                            if confirm == 'y':
+                                print(f"\n   {Fore.CYAN}[.] Submitting...")
+                                success, msg = await submitVacationOuting(client, info, place, purpose, out_d, out_t, in_d, in_t)
+                                if success: print(f"   {Fore.GREEN}[✓] SUCCESS: {msg}")
+                                else: print(f"   {Fore.RED}[x] FAILED: {msg}")
+                        except Exception as e:
+                            print(f"   {Fore.RED}[!] Error: {e}")
+
+                elif choice == '12': 
                     print_header("WEEKEND OUTING SYSTEM")
                     print(f"   {Fore.CYAN}[.] Fetching details...")
                     data = await fetchWeekendOuting(client)
@@ -1464,7 +1580,7 @@ async def main():
                                             else: print(f"   {Fore.RED}[x] Failed to download Outpass.")
                                         else: print(f"   {PEACH}[!] Outpass is not available yet.")
 
-                elif choice == '12':
+                elif choice == '13':
                     print_header("75% ATTENDANCE CALCULATOR")
                     try:
                         target = 75.0
@@ -1487,12 +1603,12 @@ async def main():
                             print(f"   {Fore.RED}[x] You are in the DANGER ZONE! Attend {int(needed)} next classes continuously.")
                     except ValueError: print(f"   {Fore.RED}[!] Invalid input.")
 
-                elif choice == '13':
+                elif choice == '14':
                     print_header("STUDENT PROFILE")
                     print_profile(profile_data)
                     input(f"\n   {PEACH}Press Enter (or 0) to return to Main Menu...{Fore.WHITE}")
 
-                elif choice == '14': 
+                elif choice == '15': 
                     if not available_sems:
                         print(f"   {Fore.CYAN}...No semester data available. Re-scraping...")
                         available_sems = await fetchSemesters(client)
@@ -1509,7 +1625,7 @@ async def main():
                                 print(f"{Fore.GREEN}[+] Active Semester set to: {current_sem_name}")
                         except ValueError: pass
 
-                elif choice == '15': 
+                elif choice == '16': 
                     print(f"\n   {PEACH}=======================================")
                     print(f"   {PEACH}[ UPDATE SAVED CREDENTIALS ]")
                     print(f"   {PEACH}=======================================")
@@ -1531,7 +1647,7 @@ async def main():
                             print(f"   {Fore.GREEN}[✓] Vault updated successfully! Restarting...")
                             os.execv(sys.executable, ['python'] + sys.argv)
                 
-                elif choice == '16':
+                elif choice == '17':
                     if not target_sem:
                         print(f"   {Fore.RED}[!] No semester selected. Use option 14.")
                         continue
@@ -1590,7 +1706,7 @@ async def main():
                         except ValueError:
                             print(f"   {Fore.RED}[!] Please enter a valid number.")
 
-                elif choice == '17':
+                elif choice == '18':
                     print(f"\n   {PEACH}{Style.BRIGHT}[ ABSENCE PREDICTOR ]")
                     print(f"   {Fore.CYAN}[i] Simulate how skipping future classes affects your attendance.")
                     
@@ -1703,7 +1819,7 @@ async def main():
                         except Exception as e: 
                             print(f"   {Fore.RED}[!] Simulation error: {e}")
                             
-                elif choice == '18':
+                elif choice == '19':
                     print_header("OPEN VTOP IN BROWSER")
                     await open_vtop_browser(client)
 

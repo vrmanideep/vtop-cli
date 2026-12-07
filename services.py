@@ -986,14 +986,21 @@ async def fetchGeneralOuting(client):
     try:
         payload = {"verifyMenu": "true", "authorizedID": get_auth_id(client), "_csrf": getattr(client, "csrf_token", ""), "nocache": int(round(time.time() * 1000))}
         response = await client._client.post(url, data=payload, headers={"X-Requested-With": "XMLHttpRequest"})
+        if "vtopLoginForm" in response.text: return None
         soup = BeautifulSoup(response.text, 'html.parser')
-        if "Login" in response.text: return None
 
         def get_val(name):
-            inp = soup.find('input', {'name': name})
+            inp = soup.find('input', {'name': name}) or soup.find('input', {'id': name})
             return inp.get('value', '').strip() if inp else ''
 
-        info = {'name': get_val('name'), 'hostelBlock': get_val('hostelBlock'), 'roomNo': get_val('roomNo'), 'mobileNo': get_val('mobileNo')}
+        info = {
+            'name': get_val('name'),
+            'applicationNo': get_val('applicationNo'),
+            'gender': get_val('gender'),
+            'hostelBlock': get_val('hostelBlock'),
+            'roomNo': get_val('roomNo'),
+            'mobileNo': get_val('mobileNo'),
+        }
         history, table = [], soup.find('table', {'id': 'BookingRequests'})
         
         if table:
@@ -1052,9 +1059,9 @@ async def submitGeneralOuting(client, meta_info, place, purpose, out_date, out_t
         response = await client._client.post(url, data=payload, files={'upload_file': (None, '')}, headers={"X-Requested-With": "XMLHttpRequest"})
         soup = BeautifulSoup(response.text, 'html.parser')
         success_inp, error_inp = soup.find('input', {'id': 'success'}), soup.find('input', {'id': 'jsonBom'})
-        if success_inp and success_inp.get('value'): return True, success_inp.get('value').strip()
-        if error_inp and error_inp.get('value'): return False, error_inp.get('value').strip()
-        return True, "Leave Applied Successfully" if "leave applied successfully" in soup.get_text().lower() else (False, "Unknown Error")
+        if success_inp and success_inp.get('value') and success_inp.get('value') != "null": return True, success_inp.get('value').strip()
+        if error_inp and error_inp.get('value') and error_inp.get('value') != "null": return False, error_inp.get('value').strip()
+        return (True, "Leave Applied Successfully") if "leave applied successfully" in soup.get_text().lower() else (False, "Unknown Error")
     except Exception as e: return False, str(e)
 
 async def deleteGeneralOuting(client, booking_id):
@@ -1062,9 +1069,100 @@ async def deleteGeneralOuting(client, booking_id):
     try:
         payload = {"_csrf": getattr(client, "csrf_token", ""), "LeaveId": booking_id, "authorizedID": get_auth_id(client), "x": time.strftime("%a, %d %b %Y %H:%M:%S GMT", time.gmtime())}
         response = await client._client.post(url, data=payload, headers={"X-Requested-With": "XMLHttpRequest"})
+        soup = BeautifulSoup(response.text, 'html.parser')
+        success_inp, error_inp = soup.find('input', {'id': 'success'}), soup.find('input', {'id': 'jsonBom'})
+        if error_inp and error_inp.get('value') and error_inp.get('value') != "null": return False, error_inp.get('value').strip()
+        if success_inp and success_inp.get('value') and success_inp.get('value') != "null": return True, success_inp.get('value').strip()
         return (True, "Deleted Successfully") if response.status_code == 200 else (False, "Delete Failed")
     except Exception as e: return False, str(e)
 
+async def fetchVacationOuting(client):
+    url = "https://vtop.vitap.ac.in/vtop/hostel/StudentVacationRequest"
+    try:
+        payload = {"verifyMenu": "true", "authorizedID": get_auth_id(client), "_csrf": getattr(client, "csrf_token", ""), "x": time.strftime("%a, %d %b %Y %H:%M:%S GMT", time.gmtime())}
+        response = await client._client.post(url, data=payload, headers={"X-Requested-With": "XMLHttpRequest", "Referer": "https://vtop.vitap.ac.in/vtop/content?"})
+        if "vtopLoginForm" in response.text: return None
+        soup = BeautifulSoup(response.text, 'html.parser')
+
+        def get_val(name):
+            inp = soup.find('input', {'name': name}) or soup.find('input', {'id': name})
+            return inp.get('value', '').strip() if inp else ''
+
+        form_exists = soup.find('form', {'id': 'outingForm'}) is not None
+        block_msg = get_val('jsonBom')
+        can_apply = form_exists and (not block_msg or block_msg == "null")
+        max_days = int(get_val('maxAllowed') or 21)
+
+        info = {
+            'name': get_val('name'),
+            'applicationNo': get_val('applicationNo'),
+            'gender': get_val('gender'),
+            'hostelBlock': get_val('hostelBlock'),
+            'roomNo': get_val('roomNo'),
+        }
+
+        history, table = [], soup.find('table', {'id': 'BookingRequests'})
+        if table:
+            for tr in table.find_all('tr')[1:]:
+                cols = tr.find_all('td')
+                if len(cols) >= 10:
+                    try: sort_obj = dt.strptime(cols[4].get_text(strip=True).split('.')[0], "%Y-%m-%d %H:%M:%S")
+                    except: sort_obj = dt.min
+                    btn = cols[8].find('button')
+                    anchor = cols[10].find('a') if len(cols) > 10 else None
+
+                    history.append({
+                        "place": cols[2].get_text(strip=True), "purpose": cols[3].get_text(strip=True),
+                        "out_date": sort_obj.strftime("%d-%b-%Y") if sort_obj != dt.min else cols[4].get_text(strip=True)[:10],
+                        "out_time": cols[5].get_text(strip=True),
+                        "in_date": dt.strptime(cols[6].get_text(strip=True).split('.')[0], "%Y-%m-%d %H:%M:%S").strftime("%d-%b-%Y") if "." in cols[6].get_text(strip=True) else cols[6].get_text(strip=True)[:10],
+                        "in_time": cols[7].get_text(strip=True),
+                        "status": cols[9].get_text(strip=True),
+                        "booking_id": btn.get('data-bookingid') if btn else None,
+                        "download_url": anchor['data-url'] if anchor and anchor.has_attr('data-url') else None,
+                        "sort_date": sort_obj
+                    })
+        history.sort(key=lambda x: x['sort_date'], reverse=True)
+        return {"info": info, "history": history, "can_apply": can_apply, "block_msg": block_msg, "max_days": max_days}
+    except Exception as e:
+        print(f"   [!] fetchVacationOuting Error: {e}")
+        return None
+
+async def submitVacationOuting(client, meta_info, place, purpose, out_date, out_time, in_date, in_time):
+    url = "https://vtop.vitap.ac.in/vtop/hostel/saveVacationForm"
+    try:
+        oh, om = [x.zfill(2) for x in out_time.split(':')]
+        ih, im = [x.zfill(2) for x in in_time.split(':')]
+    except: return False, "Invalid Time Format. Use HH:MM"
+
+    try:
+        payload = {
+            "authorizedID": get_auth_id(client), "LeaveId": "", "regNo": get_auth_id(client), "name": meta_info.get('name', ''),
+            "applicationNo": meta_info.get('applicationNo', ''), "gender": meta_info.get('gender', ''), "hostelBlock": meta_info.get('hostelBlock', ''),
+            "roomNo": meta_info.get('roomNo', ''), "placeOfVisit": place, "purposeOfVisit": purpose,
+            "outDate": out_date, "outTimeHr": oh, "outTimeMin": om, "inDate": in_date, "inTimeHr": ih, "inTimeMin": im,
+            "_csrf": getattr(client, "csrf_token", ""), "x": time.strftime("%a, %d %b %Y %H:%M:%S GMT", time.gmtime())
+        }
+        response = await client._client.post(url, data=payload, files={'upload_file': (None, '')}, headers={"X-Requested-With": "XMLHttpRequest", "Referer": "https://vtop.vitap.ac.in/vtop/content?"})
+        soup = BeautifulSoup(response.text, 'html.parser')
+        success_inp, error_inp = soup.find('input', {'id': 'success'}), soup.find('input', {'id': 'jsonBom'})
+        if success_inp and success_inp.get('value') and success_inp.get('value') != "null": return True, success_inp.get('value').strip()
+        if error_inp and error_inp.get('value') and error_inp.get('value') != "null": return False, error_inp.get('value').strip()
+        return (True, "Vacation Request Submitted Successfully") if "submitted successfully" in soup.get_text().lower() else (False, "Unknown Error")
+    except Exception as e: return False, str(e)
+
+async def deleteVacationOuting(client, booking_id):
+    url = "https://vtop.vitap.ac.in/vtop/hostel/deleteVacationInfo"
+    try:
+        payload = {"_csrf": getattr(client, "csrf_token", ""), "LeaveId": booking_id, "authorizedID": get_auth_id(client), "x": time.strftime("%a, %d %b %Y %H:%M:%S GMT", time.gmtime())}
+        response = await client._client.post(url, data=payload, headers={"X-Requested-With": "XMLHttpRequest", "Referer": "https://vtop.vitap.ac.in/vtop/content?"})
+        soup = BeautifulSoup(response.text, 'html.parser')
+        success_inp, error_inp = soup.find('input', {'id': 'success'}), soup.find('input', {'id': 'jsonBom'})
+        if error_inp and error_inp.get('value') and error_inp.get('value') != "null": return False, error_inp.get('value').strip()
+        if success_inp and success_inp.get('value') and success_inp.get('value') != "null": return True, success_inp.get('value').strip()
+        return (True, "Vacation Request Deleted Successfully") if response.status_code == 200 else (False, "Delete Failed")
+    except Exception as e: return False, str(e)
+    
 async def fetchWeekendOuting(client):
     url = "https://vtop.vitap.ac.in/vtop/hostel/StudentWeekendOuting"
     try:
