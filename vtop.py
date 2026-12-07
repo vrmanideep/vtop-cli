@@ -860,6 +860,7 @@ async def main():
                     print_header(f"TODAY'S SCHEDULE - {current_sem_name}")
                     data = await fetchTimetable(client, target_sem)
                     print_today_schedule(data)
+                    input(f"\n   {PEACH}Press Enter (or 0) to return to Main Menu...{Fore.WHITE}")
 
                 elif choice == '2':
                     if not target_sem:
@@ -869,7 +870,8 @@ async def main():
                     data = await fetchTimetable(client, target_sem)
                     services.save_cache("timetable", data)
                     print_timetable(data)
-
+                    input(f"\n   {PEACH}Press Enter (or 0) to return to Main Menu...{Fore.WHITE}")
+                    
                 elif choice == '3':
                     if not target_sem:
                         print(f"   {Fore.RED}[!] No semester selected. Use option 14.")
